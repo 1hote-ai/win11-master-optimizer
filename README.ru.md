@@ -107,8 +107,8 @@ Windows 11 Master Optimizer оснащен как интерактивным т�
 ### 3. 🌐 Сетевой стек и DNS Switcher (`NetworkGaming.psm1`)
 - **Gaming DNS Benchmark:** Живое тестирование времени отклика (Query Latency + ICMP Ping) к ведущим провайдерам Anycast DNS (Cloudflare, Quad9, Google, AdGuard).
 - **1-Click DoH Switcher:** Применение DNS с автоматической регистрацией и включением шифрования DNS-over-HTTPS в Windows 11.
-- **Отключение алгоритма Нейгла:** Установка `TcpAckFrequency = 1`, `TCPNoDelay = 1`, `TcpDelAckTicks = 0` на активных адаптерах для мгновенной отправки пакетов без накопления буфера.
-- **Оптимизация глобального стека TCP:** Включение Receive Side Scaling (RSS), оптимизация TCP Window Auto-Tuning, отключение временных меток TCP и ECN.
+- **Оптимизация алгоритма Нейгла:** Установка `TCPNoDelay = 1` и `TcpAckFrequency = 1` на активных адаптерах для мгновенной отправки пакетов без накопления буфера и удаление багованного `TcpDelAckTicks`.
+- **Оптимизация глобального стека TCP:** Включение Receive Side Scaling (RSS), оптимизация TCP Window Auto-Tuning, сохранение RFC 1323 Timestamps (`allowed`) для стабильного RTT в CUBIC/BBR и отключение буферизации RSC.
 - **Отключение спящих режимов сетевой карты:** Автоматическое отключение Energy Efficient Ethernet (EEE), Green Ethernet и Ultra Low Power.
 
 ### 4. 🛡 Smart Modern Debloat (Windows 11 24H2) (`Debloat.psm1`)

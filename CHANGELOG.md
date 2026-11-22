@@ -49,8 +49,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   - Dynamic NVIDIA HDCP DRM handshake killer (`RMHdcpKeyglobZero = 1`).
   - Multi-path shader cache and temporary file cleanup (NVIDIA DXCache/GLCache, Direct3D D3DSCache, AMD DxCache, Windows Temp).
 - **Competitive Network Stack (`NetworkGaming.psm1`):**
-  - Active network adapter enumeration and Nagle's algorithm disable (`TcpAckFrequency = 1`, `TCPNoDelay = 1`, `TcpDelAckTicks = 0`).
-  - Receive Side Scaling (RSS) enablement, TCP Window Auto-Tuning normal, and timestamp header overhead elimination.
+  - Active network adapter enumeration and Nagle's algorithm tuning (`TCPNoDelay = 1`, `TcpAckFrequency = 1`), elimination of buggy `TcpDelAckTicks`, and preservation of RFC 1323 Timestamps (`allowed`) for rock-solid CUBIC/BBR RTT calculations without stutter.
+  - Receive Side Scaling (RSS) enablement, Receive Segment Coalescing (RSC) disable to eliminate NIC packet buffer latency, and TCP Window Auto-Tuning normal.
   - Live Anycast DNS Benchmark testing query latency and ICMP ping against Cloudflare, Quad9, Google, and AdGuard.
   - 1-Click DNS-over-HTTPS (DoH) switcher and instant DHCP reset.
   - Energy Efficient Ethernet (EEE) and Green Ethernet power-saving disable.

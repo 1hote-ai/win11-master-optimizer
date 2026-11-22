@@ -109,8 +109,8 @@ Windows 11 Master Optimizer provides both an interactive, dynamic Text User Inte
 ### 3. 🌐 Competitive Network Stack & DNS Switcher (`NetworkGaming.psm1`)
 - **Anycast Gaming DNS Benchmark:** Live latency measurement (Query Latency + ICMP Ping) against Cloudflare (`1.1.1.1`), Quad9 (`9.9.9.9`), Google (`8.8.8.8`), and AdGuard (`94.140.14.14`).
 - **1-Click DoH Switcher:** Applies selected DNS with automatic DNS-over-HTTPS (DoH) encryption registration.
-- **Nagle's Algorithm Disable:** Injects `TcpAckFrequency = 1`, `TCPNoDelay = 1`, and `TcpDelAckTicks = 0` on active network adapters for immediate packet dispatch without queuing delays.
-- **Global TCP Stack Optimization:** Enables Receive Side Scaling (RSS) across multi-core CPUs, normalizes TCP Window Auto-Tuning, disables unnecessary TCP timestamps, and disables ECN.
+- **Nagle's Algorithm Tuning:** Injects `TCPNoDelay = 1` and `TcpAckFrequency = 1` on active network adapters for immediate packet dispatch without queuing delays, purging invalid `TcpDelAckTicks`.
+- **Global TCP Stack Optimization:** Enables Receive Side Scaling (RSS) across multi-core CPUs, normalizes TCP Window Auto-Tuning, keeps RFC 1323 Timestamps allowed for jitter-free CUBIC RTT tracking, and disables RSC packet buffering delays.
 - **NIC Power-Saving Disable:** Automatically disables Energy Efficient Ethernet (EEE), Green Ethernet, and Ultra Low Power modes to prevent packet drops.
 
 ### 4. 🛡 Modern Debloat (Windows 11 24H2 Ready) (`Debloat.psm1`)

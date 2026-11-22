@@ -41,6 +41,7 @@ function Get-NetshTcpGlobalState {
         autotuninglevel = $null
         ecncapability   = $null
         timestamps      = $null
+        rsc             = $null
     }
     $raw = netsh int tcp show global 2>&1
     foreach ($line in $raw) {
@@ -51,6 +52,7 @@ function Get-NetshTcpGlobalState {
             elseif ($k -like "*Auto-Tuning Level*" -or $k -like "*автонастройки*") { $tcpConfig["autotuninglevel"] = $v }
             elseif ($k -like "*ECN Capability*" -or $k -like "*ECN*") { $tcpConfig["ecncapability"] = $v }
             elseif ($k -like "*Timestamps*" -or $k -like "*отметки времени*") { $tcpConfig["timestamps"] = $v }
+            elseif ($k -like "*Receive Segment Coalescing*" -or $k -like "*объединения сегментов*") { $tcpConfig["rsc"] = $v }
         }
     }
     if ($tcpConfig["rss"] -or $tcpConfig["autotuninglevel"]) {
@@ -71,8 +73,8 @@ function Set-GamingNetworkStack {
     $baseKey = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
 
     if ($DryRun) {
-        Write-Host "  [DRY-RUN] Будут отключены алгоритм Нейгла (TcpAckFrequency=1, TCPNoDelay=1, TcpDelAckTicks=0) для $($interfaceGuids.Count) интерфейсов." -ForegroundColor DarkGray
-        Write-Host "  [DRY-RUN] Будет включен RSS (Receive Side Scaling) и отключены временные метки TCP." -ForegroundColor DarkGray
+        Write-Host "  [DRY-RUN] Будет оптимизирован алгоритм Нейгла (TCPNoDelay=1, TcpAckFrequency=1) для $($interfaceGuids.Count) интерфейсов." -ForegroundColor DarkGray
+        Write-Host "  [DRY-RUN] Будут включены RSS и RFC 1323 Timestamps (allowed), отключены задержки RSC и ECN." -ForegroundColor DarkGray
         return
     }
 
@@ -93,10 +95,12 @@ function Set-GamingNetworkStack {
         $path = "$baseKey\$guid"
         if (Test-Path $path) {
             try {
-                # Отключение алгоритма Нейгла и задержек подтверждений пакетов (Nagle's Algorithm)
-                Set-ItemProperty -Path $path -Name "TcpAckFrequency" -Value 1 -Type DWord -Force
+                # Отключение алгоритма Нейгла для мгновенной отправки игровых пакетов
                 Set-ItemProperty -Path $path -Name "TCPNoDelay" -Value 1 -Type DWord -Force
-                Set-ItemProperty -Path $path -Name "TcpDelAckTicks" -Value 0 -Type DWord -Force
+                Set-ItemProperty -Path $path -Name "TcpAckFrequency" -Value 1 -Type DWord -Force
+
+                # УДАЛЕНИЕ вредоносного TcpDelAckTicks: значение 0 ломает таймеры Windows и вызывает DPC-шторм прерываний
+                Remove-ItemProperty -Path $path -Name "TcpDelAckTicks" -ErrorAction SilentlyContinue
                 $tunedInterfaces++
             } catch {
                 Write-Verbose "Could not configure interface $guid : $_"
@@ -104,7 +108,7 @@ function Set-GamingNetworkStack {
         }
     }
 
-    Write-Host "  [OK] Алгоритм Нейгла отключен для $tunedInterfaces интерфейсов (пакеты отправляются мгновенно)" -ForegroundColor Green
+    Write-Host "  [OK] Алгоритм Нейгла оптимизирован для $tunedInterfaces интерфейсов (пакеты отправляются мгновенно)" -ForegroundColor Green
 
     # Снимок исходной глобальной конфигурации TCP через netsh
     try {
@@ -126,9 +130,13 @@ function Set-GamingNetworkStack {
         netsh int tcp set global autotuninglevel=normal 2>&1 | Out-Null
         Write-Host "  [OK] TCP Window Auto-Tuning установлен в Normal" -ForegroundColor Green
 
-        # Timestamps = disabled (уменьшает оверхед заголовков TCP)
-        netsh int tcp set global timestamps=disabled 2>&1 | Out-Null
-        Write-Host "  [OK] TCP Timestamps отключены для снижения размера заголовка" -ForegroundColor Green
+        # Timestamps = allowed: КРИТИЧЕСКИ ВАЖНО! Отключение таймстампов ломает RTTM (замер задержки) в алгоритмах CUBIC/BBR и вызывает лаги и зависания.
+        netsh int tcp set global timestamps=allowed 2>&1 | Out-Null
+        Write-Host "  [OK] RFC 1323 Timestamps установлены в Allowed (стабильность RTT и алгоритма CUBIC)" -ForegroundColor Green
+
+        # Receive Segment Coalescing (RSC) = disabled: исключает микро-задержки буферизации пакетов на сетевой карте
+        netsh int tcp set global rsc=disabled 2>&1 | Out-Null
+        Write-Host "  [OK] RSC (Receive Segment Coalescing) отключен для исключения задержек пакетов" -ForegroundColor Green
 
         # ECN capability = disabled (предотвращает дропы на несовместимых игровых роутерах)
         netsh int tcp set global ecncapability=disabled 2>&1 | Out-Null
@@ -187,6 +195,11 @@ function Set-GamingNetworkStack {
                             ($p.DisplayName -like "*Ultra Low Power*")
 
                 if ($isTarget) {
+                    $alreadyDisabled = ($p.RegistryValue -eq "0" -or $p.DisplayValue -in @("Off", "Disabled", "Откл", "Выкл"))
+                    if ($alreadyDisabled) {
+                        continue
+                    }
+
                     $setOk = $false
                     # 1. Попытка через числовой RegistryValue "0" (универсально для всех языков и драйверов Intel/Realtek)
                     try {
@@ -242,14 +255,14 @@ function Restore-GamingNetworkStack {
     $netshSnap = Get-LatestStateSnapshot -Category "NetshTcp"
     if ($netshSnap -and $netshSnap.StateData) {
         $netshSuccess = $true
-        foreach ($param in @("rss", "autotuninglevel", "timestamps", "ecncapability")) {
+        foreach ($param in @("rss", "autotuninglevel", "timestamps", "ecncapability", "rsc")) {
             if ($null -ne $netshSnap.StateData.$param) {
                 $targetVal = $netshSnap.StateData.$param
                 netsh int tcp set global "${param}=$targetVal" 2>&1 | Out-Null
             }
         }
         $currentTcp = Get-NetshTcpGlobalState
-        foreach ($param in @("rss", "autotuninglevel", "timestamps", "ecncapability")) {
+        foreach ($param in @("rss", "autotuninglevel", "timestamps", "ecncapability", "rsc")) {
             if ($null -ne $netshSnap.StateData.$param -and $currentTcp.$param -ne $netshSnap.StateData.$param) {
                 $netshSuccess = $false
                 Write-Host "  [WARNING] Не удалось вернуть параметр netsh $param к значению $($netshSnap.StateData.$param) (текущее: $($currentTcp.$param))" -ForegroundColor Yellow
@@ -264,6 +277,7 @@ function Restore-GamingNetworkStack {
         netsh int tcp set global autotuninglevel=normal 2>&1 | Out-Null
         netsh int tcp set global timestamps=default 2>&1 | Out-Null
         netsh int tcp set global ecncapability=default 2>&1 | Out-Null
+        netsh int tcp set global rsc=default 2>&1 | Out-Null
     }
 
     # 3. Точный откат свойств энергосбережения сетевых адаптеров (EEE, ULP, Green Ethernet)
@@ -795,6 +809,17 @@ function Set-BalancedNetworkStack {
 
         netsh int tcp set global autotuninglevel=normal 2>&1 | Out-Null
         Write-Host "  [OK] TCP Window Auto-Tuning установлен в Normal" -ForegroundColor Green
+
+        netsh int tcp set global timestamps=allowed 2>&1 | Out-Null
+        Write-Host "  [OK] RFC 1323 Timestamps установлены в Allowed (стабильность RTT)" -ForegroundColor Green
+
+        # Очистка некорректного параметра TcpDelAckTicks, если он был задан ранее
+        $baseKey = "HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces"
+        if (Test-Path $baseKey) {
+            Get-ChildItem $baseKey -ErrorAction SilentlyContinue | ForEach-Object {
+                Remove-ItemProperty -Path $_.PSPath -Name "TcpDelAckTicks" -ErrorAction SilentlyContinue
+            }
+        }
     } catch {
         Write-Host "  [WARNING] Ошибка применения netsh команд: $($_.Exception.Message)" -ForegroundColor Yellow
     }
